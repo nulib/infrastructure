@@ -1,9 +1,10 @@
 locals {
   fedora4_java_opts = {
-    "fcrepo.postgresql.host" = module.data_services.outputs.postgres.address
-    "fcrepo.postgresql.port" = module.data_services.outputs.postgres.port
-    "fcrepo.postgresql.username" = "fcrepo"
-    "fcrepo.postgresql.password" = module.fcrepo_schema.password
+    "fcrepo.postgresql.host" = module.data_services.outputs.aurora.endpoint
+    "fcrepo.postgresql.port" = module.data_services.outputs.aurora.port
+    "fcrepo.postgresql.username" = "fedora4"
+    "fcrepo.postgresql.password" = random_string.fedora4_db_password.result
+    "fcrepo.postgresql.database" = "fedora4"
     "aws.accessKeyId" = aws_iam_access_key.fedora_binary_bucket_access_key.id
     "aws.secretKey" = aws_iam_access_key.fedora_binary_bucket_access_key.secret
     "aws.bucket" = aws_s3_bucket.fedora_binary_bucket.id
@@ -104,10 +105,19 @@ module "fedora_binary_bucket_replication" {
   }
 }
 
-module "fcrepo_schema" {
-  source        = "../modules/dbschema"
-  schema        = "fcrepo"
-  bastion_user  = var.bastion_user
+resource "random_string" "fedora4_db_password" {
+  length  = "16"
+  special = "false"
+}
+
+resource "aws_lambda_invocation" "create_fedora4_db_user" {
+  function_name = module.data_services.outputs.aurora.user_lambda
+
+  input = jsonencode({
+    username = "fedora4"
+    password = random_string.fedora4_db_password.result
+    database = "fedora4"
+  })
 }
 
 resource "aws_security_group" "fcrepo_service" {
