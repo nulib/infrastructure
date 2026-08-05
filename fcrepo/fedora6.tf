@@ -1,8 +1,8 @@
 locals {
   fedora6_java_opts = {
-    "fcrepo.db.url"         = "jdbc:postgresql://${module.data_services.outputs.postgres.address}:${module.data_services.outputs.postgres.port}/fedora6"
-    "fcrepo.db.user"    = "fedora6"
-    "fcrepo.db.password"    = module.fedora6_schema.password
+    "fcrepo.db.url"         = "jdbc:postgresql://${module.data_services.outputs.aurora.endpoint}:${module.data_services.outputs.aurora.port}/fedora6"
+    "fcrepo.db.user"        = "fedora6"
+    "fcrepo.db.password"    = random_string.fedora6_db_password.result
     "fcrepo.storage"        = "ocfl-s3"
     "fcrepo.ocfl.s3.region" = data.aws_region.current.name
     "fcrepo.ocfl.s3.bucket" = aws_s3_bucket.fedora6_ocfl_bucket.id
@@ -92,10 +92,19 @@ module "fedora6_ocfl_bucket_replication" {
   }
 }
 
-module "fedora6_schema" {
-  source        = "../modules/dbschema"
-  schema        = "fedora6"
-  bastion_user  = var.bastion_user
+resource "random_string" "fedora6_db_password" {
+  length  = "16"
+  special = "false"
+}
+
+resource "aws_lambda_invocation" "create_fedora6_db_user" {
+  function_name = module.data_services.outputs.aurora.user_lambda
+
+  input = jsonencode({
+    username = "fedora6"
+    password = random_string.fedora6_db_password.result
+    database = "fedora6"
+  })
 }
 
 resource "aws_security_group" "fedora6_service" {
