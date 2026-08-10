@@ -4,7 +4,6 @@ locals {
     "fcrepo.postgresql.port" = module.data_services.outputs.aurora.port
     "fcrepo.postgresql.username" = "fedora4"
     "fcrepo.postgresql.password" = random_string.fedora4_db_password.result
-    "fcrepo.postgresql.database" = "fedora4"
     "aws.accessKeyId" = aws_iam_access_key.fedora_binary_bucket_access_key.id
     "aws.secretKey" = aws_iam_access_key.fedora_binary_bucket_access_key.secret
     "aws.bucket" = aws_s3_bucket.fedora_binary_bucket.id
@@ -116,7 +115,7 @@ resource "aws_lambda_invocation" "create_fedora4_db_user" {
   input = jsonencode({
     username = "fedora4"
     password = random_string.fedora4_db_password.result
-    database = "fedora4"
+    database = "fcrepo"
   })
 }
 
