@@ -25,6 +25,13 @@ resource "aws_s3_bucket" "fedora6_ocfl_bucket" {
   bucket = "${local.namespace}-fedora6-ocfl"
 }
 
+resource "aws_s3_bucket_versioning" "fedora6_ocfl_bucket" {
+  bucket = aws_s3_bucket.fedora6_ocfl_bucket.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "fedora6_ocfl_bucket" {
   bucket = aws_s3_bucket.fedora6_ocfl_bucket.id
   rule {
