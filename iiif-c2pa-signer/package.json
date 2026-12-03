@@ -1,0 +1,49 @@
+{
+  "name": "@nulib/iiif-c2pa-signer",
+  "version": "1.0.0",
+  "description": "IIIF image server post-processor that adds C2PA content credentials to generated images",
+  "author": "Michael B. Klein",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nulib/infrastructure.git",
+    "directory": "iiif-c2pa-signer"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "bun build --outdir=dist --target=node --external @contentauth/c2pa-node src/index.ts",
+    "prepublishOnly": "bun run build"
+  },
+  "peerDependencies": {
+    "@contentauth/c2pa-node": "~0.9.8",
+    "sharp": "~0.32.0"
+  },
+  "peerDependenciesMeta": {
+    "@contentauth/c2pa-node": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.379.0",
+    "@aws-sdk/client-s3": "^3.379.0",
+    "@contentauth/c2pa-node": "~0.9.8",
+    "@contentauth/c2pa-types": "~0.7.5",
+    "@nulib/c2pa-signing": "^0.1.0",
+    "@types/aws-lambda": "^8.10.130",
+    "@types/node": "^24.0.0"
+  }
+}

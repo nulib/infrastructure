@@ -7,6 +7,8 @@ Description: >
 
   Deployment wrapper for NUL instance of serverless-iiif
 Parameters:
+  C2PASecret:
+    Type: String
   Hostname:
     Type: String
   DomainName:
@@ -37,9 +39,10 @@ Resources:
   ServerlessIiif:
     Type: AWS::Serverless::Application
     Properties:
-      Location:
-        ApplicationId: arn:aws:serverlessrepo:us-east-1:625046682746:applications/serverless-iiif
-        SemanticVersion: !Ref ServerlessIiifVersion
+      Location: ../../serverless-iiif/package.yml
+      # Location:
+      #   ApplicationId: arn:aws:serverlessrepo:us-east-1:625046682746:applications/serverless-iiif
+      #   SemanticVersion: !Ref ServerlessIiifVersion
       Parameters:
         CorsAllowCredentials: "true"
         CorsAllowHeaders: "accept, authorization, cookie"
@@ -49,13 +52,39 @@ Resources:
         IiifLambdaMemory: !Ref IiifLambdaMemory
         IiifLambdaTimeout: !Ref IiifLambdaTimeout
         PixelDensity: 600
+        PostProcessorLayer: !Ref C2PASigningLayer
+        PostProcessorModule: "@nulib/iiif-c2pa-signer"
+        PostProcessorConfig: !Sub '{"secret": "${C2PASecret}", "c2paNodePath": "/opt/index.node"}'
+        PostProcessorPolicy: !Ref C2PASecretAccess
         Preflight: "true"
         SourceBucket: !Ref SourceBucket
+  C2PASigningLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub "${Namespace}-c2pa-signing"
+      Description: C2PA signing layer for IIIF server
+      ContentUri: ./c2pa-layer
+      CompatibleRuntimes:
+        - nodejs24.x
+      LicenseInfo: "MIT"
+    Metadata:
+      BuildMethod: makefile
+  C2PASecretAccess:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Action:
+          - secretsmanager:DescribeSecret
+          - secretsmanager:GetSecretValue
+          Resource: !Sub "arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${C2PASecret}-*"
   ViewerRequestFunction:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: nodejs24.x
-      CodeUri: ./src
+      CodeUri: ./viewer-request/src
       Handler: index.handler
       Architectures:
         - x86_64
@@ -172,7 +201,7 @@ Resources:
       CachePolicyConfig:
         DefaultTTL: 86400
         MaxTTL: 31536000
-        MinTTL: 1
+        MinTTL: 0
         Name: !Sub "${AWS::StackName}-CachingOptimizedWithVariableOrigin"
         ParametersInCacheKeyAndForwardedToOrigin:
           CookiesConfig:
@@ -185,7 +214,9 @@ Resources:
               - Accept
               - Origin
           QueryStringsConfig:
-            QueryStringBehavior: none
+            QueryStringBehavior: whitelist
+            QueryStrings:
+              - c2pa
   CachingDistribution:
     Type: AWS::CloudFront::Distribution
     Properties:

@@ -1,0 +1,10 @@
+{
+  "name": "c2pa-layer",
+  "version": "1.0.0",
+  "main": "index.js",
+  "dependencies": {
+    "@contentauth/c2pa-node": "~0.9.8",
+    "@nulib/iiif-c2pa-signer": "~1.0.0",
+    "sharp": "~0.32.0"
+  }
+}
