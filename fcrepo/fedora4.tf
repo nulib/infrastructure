@@ -249,8 +249,7 @@ resource "aws_ecs_service" "fcrepo" {
   network_configuration {
     subnets          = module.core.outputs.vpc.private_subnets.ids
     security_groups  = [ 
-      aws_security_group.fcrepo_service.id,
-      module.data_services.outputs.postgres.client_security_group
+      aws_security_group.fcrepo_service.id
     ]
     assign_public_ip = false
   }
