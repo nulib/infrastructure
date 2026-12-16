@@ -9,7 +9,8 @@ Companion documents:
 
 - [deployment.md](deployment.md): how and in what order to deploy things
 - [recommendations.md](recommendations.md): proposed changes
-- [known-issues.md](known-issues.md): defects found, with file references; none fixed
+- [known-issues.md](known-issues.md): defects found, with file references, and which
+  have been resolved
 
 ## 1. The model in one page
 
@@ -138,7 +139,7 @@ the other account's credentials reach it could not be determined from the code.
 | --- | --- | --- | --- | --- |
 | `core` | Terraform | `core.tfstate` | none | 2026-10 |
 | `data_services` | Terraform | `data_services.tfstate` | core | 2026-09 |
-| `fcrepo` | Terraform | `fcrepo.tfstate` | core, data_services | 2026-07 |
+| `fcrepo` | Terraform | `fcrepo.tfstate` | core, data_services | 2026-12 |
 | `solrcloud` | Terraform | `solrcloud.tfstate` | core | 2026-10 |
 | `configuration` | Terraform | `infrastructure_configuration.tfstate` | core | 2024-09 |
 | `firewall` | Terraform | `firewall.tfstate` | core | 2026-09 |
@@ -149,7 +150,6 @@ the other account's credentials reach it could not be determined from the code.
 | `iiif-c2pa-signer` | library | none (npm package built into the IIIF layer) | n/a | 2026-12 |
 | `modules/remote_state` | module | n/a | n/a | |
 | `modules/replication` | module | n/a | n/a | |
-| `modules/dbschema` | module | n/a (stale, see below) | core, data_services | 2021 |
 
 Provider versions are not uniform: `core` and `switchboard` pin AWS provider `~> 4.0`,
 `fcrepo`, `configuration` and `firewall` pin `~> 5.x`, and `data_services`, `solrcloud`
@@ -173,7 +173,7 @@ The base of everything. No dependencies.
   `ecsTaskExecutionRole` role and `allow-ecs-exec` policy.
 - **CI access** (`github_actions.tf`): the GitHub OIDC provider and the IAM role
   `github-actions-role`, trusted for the repositories listed in
-  `oidc_github_repositories`. The role has `AdministratorAccess`.
+  `oidc_github_repositories`.
 - **Bastion** (`bastion.tf`), **email** (`email.tf`).
 - **Secret written:** `<prefix>/infrastructure/wildcard_cert` (`domain`,
   `certificate_arn`).
@@ -190,8 +190,8 @@ Depends on `core`.
 - **Aurora PostgreSQL Serverless v2** (`aurora.tf`): one cluster shared by all apps,
   master user `postgres`, reachable from the VPC CIDR and `10.0.0.0/16` (the dev VPC).
 - **`<namespace>-db-user` Lambda**: creates a database and login role for an
-  application. Meadow, AVR, Arch and goobi-install invoke it from their own Terraform.
-  This replaced `modules/dbschema`.
+  application. `fcrepo`, Meadow, AVR, Arch and goobi-install invoke it from their own
+  Terraform. This replaced the former `modules/dbschema`, removed on 2026-12-16.
 - **`<namespace>-db-maintenance` Lambda**: cleans and vacuums tables on a schedule.
 - **OpenSearch** (`opensearch.tf`): the domain, a snapshot bucket and role, read-only
   and full-access IAM policies.
@@ -202,7 +202,7 @@ Depends on `core`.
 - **Secrets written:** `<prefix>/infrastructure/aurora`, `.../cache`, `.../index`,
   `.../inference`, `.../ldap`.
 
-Outputs: `aurora` (sensitive; includes the admin password and `user_lambda`),
+Outputs: `aurora` (sensitive; includes `user_lambda`),
 `elasticsearch`, `inference`, `postgres` (now only `maintenance_lambda`), `redis`,
 `search_snapshot_configuration`.
 
@@ -222,15 +222,17 @@ Depends on `core` and `data_services`. Runs two Fedora repositories on ECS Farga
 Both buckets replicate to `us-west-2` in production (`modules/replication`).
 
 - **Secret written:** `<prefix>/infrastructure/fcrepo` (`endpoint`, Fedora 4 only).
-- **Outputs:** `fedora4_endpoint`, `fedora6_endpoint` (the Fedora 6 URL embeds the admin
-  username and password), `fedora6_ocfl_bucket`.
+- **Outputs:** `fedora4_endpoint`, `fedora6_endpoint` (sensitive),
+  `fedora6_ocfl_bucket`.
 
-**This component does not currently plan.** It still reads
-`data_services.outputs.postgres.address`, `.port` and `.client_security_group` (six
-references across `fedora4.tf` and `fedora6.tf`) and calls `modules/dbschema`, which
-reads `postgres.admin_user` and `postgres.admin_password`. None of those outputs exist
-since the Aurora migration. The running Fedora services are unaffected until someone
-needs to change them.
+Both repositories keep their databases on the shared Aurora cluster. Terraform reads
+`aurora.endpoint` and `aurora.port` from `data_services` and creates each database user
+by invoking the `db-user` Lambda: user `fedora4` on database `fcrepo`, and user
+`fedora6` on database `fedora6`. Versioning is enabled on the Fedora 6 OCFL bucket.
+
+Until 2026-12-16 this component referenced `data_services` outputs that had been
+removed and could not be planned from `main`; the fix had been applied from an unmerged
+branch. See [known-issues.md](known-issues.md), issues 1 and 2.
 
 ### 3.4 solrcloud
 
@@ -244,7 +246,7 @@ carry a `join-cluster` sidecar. Two collections, `arch` and `avr`.
   count (`monitoring.tf`).
 - **Secret written:** `<prefix>/infrastructure/solrcloud` (`solr_url`,
   `zookeeper_servers`).
-- **Outputs:** `solr`, `zookeeper` (includes the ZooKeeper password), `utils`.
+- **Outputs:** `solr`, `zookeeper` (sensitive), `utils`.
 
 `solrcloud/README.md` and `solrcloud/DEPLOYMENT_UPDATE.md` are current and detailed;
 read them before changing anything here.
@@ -323,7 +325,6 @@ Terraform.
 | --- | --- | --- |
 | `modules/remote_state` | Reads `env:/<workspace>/<component>.tfstate` from the state bucket and returns its outputs | every component here except `core`, and meadow, avr, arch, aws-scaling, goobi-install, iiif-server-terraform |
 | `modules/replication` | Cross-region S3 replication | fcrepo, avr |
-| `modules/dbschema` | Creates a Postgres role and database over SSH through the bastion | fcrepo only. **Stale**: reads outputs that no longer exist. Superseded by the `db-user` Lambda |
 
 External consumers reference modules as
 `git::https://github.com/nulib/infrastructure.git//modules/remote_state`. Only AVR pins
@@ -348,7 +349,7 @@ Only Terraform roots can use this, and only six outside this repo do.
 | Consumer | State key | core | data_services | fcrepo | solrcloud |
 | --- | --- | :-: | :-: | :-: | :-: |
 | `data_services`, `solrcloud`, `configuration`, `firewall`, `monitoring` | | yes | | | |
-| `fcrepo` | `fcrepo.tfstate` | yes | yes (broken) | | |
+| `fcrepo` | `fcrepo.tfstate` | yes | yes | | |
 | `meadow/infrastructure/deploy` | `meadow.tfstate` | yes | yes | | |
 | `avr/terraform` | `avr.tfstate` | yes | yes | yes | yes |
 | `arch/terraform` | `arch.tfstate` | yes | yes | yes | yes |
@@ -609,18 +610,16 @@ Collected here so they are not mistaken for intended design. File and line refer
 for each are in [known-issues.md](known-issues.md); proposed remedies are in
 [recommendations.md](recommendations.md).
 
-1. `fcrepo` and `modules/dbschema` reference `data_services` outputs that were removed.
-   `arch/terraform` at `HEAD` has the same problem; the fix is uncommitted in the Arch
-   working tree.
+1. Until 2026-12-16, `fcrepo` and `arch/terraform` referenced `data_services` outputs
+   that had been removed three months earlier. Both are fixed; nothing in the system
+   would have detected the break.
 2. Component READMEs for `core` and `data_services` list outputs that no longer match.
 3. `iiif-server` and `fixity` depend on sibling checkouts of other repositories at fixed
    relative paths.
 4. Three AWS provider major versions are in use across eight Terraform components.
 5. Secret names differ between dev and deployed tiers (`db` and `aurora`).
 6. `config/c2pa_cert` is read by two applications and written by nothing.
-7. Secrets and outputs that carry credentials: `aurora` output (admin password),
-   `zookeeper` output (password), `fedora6_endpoint` (embedded credentials).
-8. `github-actions-role` has `AdministratorAccess` and is shared by every repository in
-   the trust list.
-9. Stale artefacts: `*.plan` files, legacy IIIF repos, unused tfvars directories, the
+7. Credential handling and CI access need review; details are kept privately (see
+   known-issues.md, items 12 and 13).
+8. Stale artefacts: `*.plan` files, legacy IIIF repos, unused tfvars directories, the
    retired SSM export scripts, Elastic Beanstalk and Jenkins files in the Rails apps.

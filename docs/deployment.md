@@ -7,8 +7,8 @@ This was derived from the code, workflows and Makefiles as of 2026-12-16. No dep
 run to test it. Steps marked **(unverified)** could not be confirmed from the code
 alone.
 
-Several components cannot currently be deployed as committed. They are flagged where
-they appear below and listed with file references in
+`iiif-server` cannot currently be deployed to production as committed. It is flagged
+where it appears below and listed with file references in
 [known-issues.md](known-issues.md).
 
 ## 1. What is automated and what is not
@@ -291,10 +291,14 @@ These three depend only on `core` and can be applied in any order.
 
 Needs `core`, `data_services` and the Fedora 4 image.
 
-**Blocked at present.** `fcrepo` references `data_services` outputs that no longer
-exist, so `terraform plan` fails. It has to be updated to use the Aurora outputs and
-the `db-user` Lambda before it can be applied again. Do not attempt a production change
-to Fedora until that is fixed and tested in staging.
+The apply invokes the `db-user` Lambda from `data_services` to create the `fedora4`
+and `fedora6` database users, so `data_services` must be fully applied first.
+
+`fcrepo` was repaired on 2026-12-16 after a period in which `main` could not be
+planned. The first plan in each workspace after that repair deserves a careful read: it
+should show at most an in-place update to each ECS service's security groups. Anything
+that replaces a database user, a task definition's database settings or a bucket means
+the deployed state does not match `main`; stop and investigate before applying.
 
 ### Stage 4: fixity, dc-api-v2, iiif-server
 
@@ -345,9 +349,13 @@ Need `core`, `data_services`, `fcrepo` and `solrcloud`.
 3. Merge to the deploy branch for the image. The migration task also uploads the Solr
    configuration and creates the collection.
 
-**Arch is blocked at `HEAD`** for the same reason as `fcrepo`: the committed Terraform
-references the removed `postgres.client_security_group` output. The fix is in the Arch
-working tree but not committed.
+Arch's Terraform was repaired on 2026-12-16 (it referenced a removed `data_services`
+output, as `fcrepo` did). Read the first plan in each workspace carefully.
+
+Arch does not pin a Terraform version. Check `terraform version` after `cd`-ing into
+`arch/terraform` and use that same version for `init`, `plan` and `apply`; a mismatch
+shows up as "Backend initialization required ... Backend configuration block has
+changed" that `terraform init` does not appear to fix.
 
 ### Stage 7: dc-nextjs
 
@@ -454,6 +462,13 @@ workspaces were applied and when.** That is the only record there will be.
 
 ## 7. Hazards
 
+- **Removing or renaming anything another component reads, in one step.** Readers load
+  configuration at boot or cold start and fail quietly when a secret is missing, so the
+  break appears later and somewhere else. Add the new thing, move every reader, confirm
+  the old one is unused, and only then remove it, as two separate rounds of applies.
+  The rules and the checks are in [recommendations.md](recommendations.md), "Transition
+  rules: add, switch, then remove". Before applying any plan, check what it destroys.
+
 - **Applying from a stale `tfvars` checkout** reverts other people's settings without
   warning. Pull first.
 - **Applying from an unmerged branch** leaves `main` behind what is deployed. The next
@@ -471,6 +486,6 @@ workspaces were applied and when.** That is the only record there will be.
 - **`iiif-server` and `fixity` build against whatever is checked out** in the sibling
   `serverless-iiif` and `serverless-fixity` directories. Check their branch and commit
   before deploying.
-- **Untracked files with credentials** exist in several working trees (`.plan` files,
-  `docker-compose.staging.yml` in `avr` and `arch`, `bin/meadow-staging`). Do not commit
-  them.
+- **Working trees can hold untracked files with credentials**, `.plan` files among
+  them. Check `git status` before committing and never use `git add -A` in these
+  repos.

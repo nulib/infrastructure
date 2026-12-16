@@ -1,8 +1,8 @@
 # NUL RDC infrastructure: known issues
 
-Defects found while documenting the system on 2026-12-16. **None of these has been
-fixed.** This is a record of what is wrong, where, and what it affects; no code,
-configuration or deployed resource was changed.
+Defects found while documenting the system on 2026-12-16. Issues 1, 2 and 3 have since
+been fixed in code and are kept here, marked resolved, as a record. **The rest are
+open.** For each, this records what is wrong, where, and what it affects.
 
 Findings come from reading the code. Nothing was planned, applied or checked against
 live AWS state, so "cannot plan" below means the code references something that the
@@ -11,11 +11,11 @@ code elsewhere no longer provides.
 Paths are relative to the parent directory that holds the repositories
 (`~/environment`).
 
-| # | Issue | Affects | Severity |
+| # | Issue | Affects | Status or severity |
 | --- | --- | --- | --- |
-| 1 | `fcrepo` references removed `data_services` outputs | Any change to Fedora 4 or 6 | Blocks the component |
-| 2 | `modules/dbschema` references removed outputs | `fcrepo` | Blocks the component |
-| 3 | Arch's committed Terraform references a removed output | Any Arch infrastructure change from `HEAD` | Blocks the component |
+| 1 | `fcrepo` referenced removed `data_services` outputs | Any change to Fedora 4 or 6 | **Resolved 2026-12-16** |
+| 2 | `modules/dbschema` referenced removed outputs | `fcrepo` | **Resolved 2026-12-16** |
+| 3 | Arch's committed Terraform referenced a removed output | Any Arch infrastructure change | **Resolved 2026-12-16** |
 | 4 | `iiif-server` requires a parameter that production does not supply | Production and `meadow-ai` IIIF deploys | Blocks those deploys |
 | 5 | `iiif-server` and `fixity` nest templates from sibling checkouts | Reproducibility of both deploys | Medium |
 | 6 | `config/c2pa_cert` secret has no writer | dc-api-v2, Meadow `pyramid-tiff` Lambda | Medium |
@@ -24,70 +24,90 @@ Paths are relative to the parent directory that holds the repositories
 | 9 | dc-api-v2 workflow path filters miss changes | dc-api-v2 deploys and template validation | Medium |
 | 10 | dc-api-v2 build contains a vestigial in-place edit | dc-api-v2 builds | Low |
 | 11 | dc-api-v2 samconfigs carry parameters the template ignores | dc-api-v2 configuration | Low |
-| 12 | Credentials exposed in outputs, task definitions and local files | Several | Medium |
-| 13 | CI role is over-privileged; Arch uses static keys | All CI deploys | Medium |
+| 12 | Credential handling (details kept privately) | Several | Medium |
+| 13 | CI access (details kept privately) | All CI deploys | Medium |
 | 14 | Documentation that contradicts the code | Several | Low |
 
-## 1. `fcrepo` references removed `data_services` outputs
+## 1. `fcrepo` referenced removed `data_services` outputs (resolved)
 
-**Where**
+**Status.** Resolved in code on 2026-12-16 by commits `5532188` (merge of the
+`fedora6-aurora` branch) and `bb46464`. `fcrepo` now reads only `aurora.endpoint`,
+`aurora.port` and `aurora.user_lambda` from `data_services`, all of which exist.
+`terraform validate` passes. A `terraform plan` against each workspace is the remaining
+confirmation; this document does not record one.
 
-- `infrastructure/fcrepo/fedora4.tf` lines 3, 4, 244
-- `infrastructure/fcrepo/fedora6.tf` lines 3 (two references), 221
+**What was wrong.** `fcrepo/fedora4.tf` and `fcrepo/fedora6.tf` held six references to
+`module.data_services.outputs.postgres.address`, `.postgres.port` and
+`.postgres.client_security_group`. Commit `7f72ab8` (2026-09-08, "Eliminate legacy RDS
+PostgreSQL cluster") had reduced the `postgres` output to a single key,
+`maintenance_lambda`, so `terraform plan` in `fcrepo` would fail.
 
-**What.** Six references to `module.data_services.outputs.postgres.address`,
-`.postgres.port` and `.postgres.client_security_group`. Commit `7f72ab8` (2026-09-08,
-"Eliminate legacy RDS PostgreSQL cluster") reduced the `postgres` output in
-`infrastructure/data_services/outputs.tf` to a single key, `maintenance_lambda`. The
-database is now reached through the `aurora` output.
+**How it was fixed**
 
-**Impact.** `terraform plan` in `fcrepo` will fail on the missing attributes. The
-running Fedora services keep working, but no change can be made to them through
-Terraform until this is resolved. `fcrepo` was last changed on 2026-07-20, before the
-outputs were removed.
+- The database host and port for both Fedora versions come from the `aurora` output.
+- The legacy RDS client security group is removed from both ECS services. Aurora's own
+  security group admits the VPC CIDR, and both Fedora service groups allow all outbound
+  TCP.
+- `fedora6_endpoint` now ends in `/fcrepo/rest`, matching the container health check.
+  AVR passes this output to the application as `FEDORA_URL`.
+- The Fedora 4 database user is `fedora4` (previously `fcrepo`); the database name is
+  still `fcrepo`.
+- S3 versioning is enabled on the Fedora 6 OCFL bucket.
 
-**What a fix involves.** Point the Fedora database settings at `aurora.endpoint` and
-`aurora.port`, and replace the removed client security group (Aurora admits the VPC
-CIDR directly). The first plan needs careful reading: the database host is part of each
-task definition, so a change there replaces the tasks.
+**Why it went unnoticed.** The Aurora changes were made on the `fedora6-aurora` branch
+between 2026-08-05 and 2026-09-01 and, as far as can be told, applied from that branch
+without being merged. `main` then fell behind what was deployed. See "Applying from an
+unmerged branch" in [deployment.md](deployment.md), section 7.
 
-## 2. `modules/dbschema` references removed outputs
+## 2. `modules/dbschema` referenced removed outputs (resolved)
 
-**Where**
+**Status.** Resolved on 2026-12-16. The merge in `5532188` replaced both module calls in
+`fcrepo` with invocations of the `<namespace>-db-user` Lambda from `data_services`, as
+Meadow, AVR, Arch and goobi-install already did. Commit `31314e5` then deleted the
+module, and `bb46464` removed the `bastion_user` variable that only the module used.
 
-- `infrastructure/modules/dbschema/main.tf` lines 45, 47, 54, 60
-- Called from `infrastructure/fcrepo/fedora4.tf` line 108 and `fedora6.tf` line 96
+**What was wrong.** The module built a `psql` command from `postgres.admin_user`,
+`postgres.admin_password`, `postgres.address` and `postgres.port`, none of which
+existed any more, and ran it over SSH through the bastion. It was a second reason
+`fcrepo` could not plan.
 
-**What.** The module builds a `psql` command from `postgres.admin_user`,
-`postgres.admin_password`, `postgres.address` and `postgres.port`, none of which exist
-any more, and runs it over SSH through the bastion.
+**Still to check.** Other repositories keep a stale `db_schema` entry in their local
+`.terraform/modules/modules.json` from an old `terraform init` (seen in `avr` and
+`arch`). No `.tf` file references the module, so this is harmless; a fresh
+`terraform init` clears it.
 
-**Impact.** A second reason `fcrepo` cannot plan. Nothing else uses the module; Meadow,
-AVR, Arch and goobi-install create their database users by invoking the
-`<namespace>-db-user` Lambda from `data_services`.
+## 3. Arch's committed Terraform referenced a removed output (resolved)
 
-**What a fix involves.** Replace the two module calls with the Lambda invocation the
-applications use, then delete the module. The existing `fcrepo` and `fedora6` databases
-must be left intact; check how the Lambda behaves when the role and database already
-exist.
+**Status.** Resolved in code on 2026-12-16 by Arch commit `37833ee` ("Update
+terraform") on `deploy/staging`. No file under `arch/terraform` references a
+`postgres` output any more.
 
-## 3. Arch's committed Terraform references a removed output
+**What was wrong.** `arch/terraform/ecs_services.tf` listed
+`module.data_services.outputs.postgres.client_security_group` among the security groups
+of both ECS services. The fix existed only as uncommitted changes in a working tree, so
+a plan from a clean checkout failed while one from that working tree could succeed.
 
-**Where.** `arch/terraform/ecs_services.tf` lines 81 and 121, at `HEAD`.
+**How it was fixed.** The commit removes the security group from both services. It
+also adds `WEB_CONCURRENCY` and `RAILS_MAX_THREADS` settings and computes the database
+pool size, which are unrelated to this issue.
 
-**What.** Both ECS services list
-`module.data_services.outputs.postgres.client_security_group` among their security
-groups.
+**Still to do**
 
-**Impact.** A plan from a clean checkout of Arch fails. The working tree on the dev box
-has uncommitted changes to `terraform/ecs_services.tf` and
-`terraform/modules/arch_task/main.tf` that remove the references (and add unrelated
-concurrency settings), so a plan from that working tree may succeed while one from the
-repository does not. `staging.plan` and `production.plan` files sit in the directory;
-whether they were applied cannot be told from the files.
+- Plan and apply in both workspaces. A staging plan run on 2026-12-16 from the working
+  tree, before the commit, succeeded and proposed 2 to add, 2 to change and 2 to
+  destroy; what those were was not reviewed. `staging.plan` and `production.plan` files
+  dated 2026-09-21 sit in the directory, and whether they were applied cannot be told
+  from the files.
+- `arch/.tool-versions` pins only Ruby, so Terraform there resolves to the global mise
+  default (1.7.4 on the dev box) and only after a `cd` into the repo. Running a command
+  with a newer Terraform against a directory initialised by 1.7.4 fails with "Backend
+  initialization required ... Backend configuration block has changed", because the
+  stored backend hash depends on the Terraform version. Arch's Terraform also declares
+  no `required_version`, and applying with a newer version upgrades the state so that
+  older versions can no longer read it.
 
-AVR is not affected: its only `postgres` reference is `maintenance_lambda`, which still
-exists.
+AVR was not affected: its only `postgres` reference is `maintenance_lambda`, which
+still exists.
 
 ## 4. `iiif-server` requires a parameter that production does not supply
 
@@ -229,48 +249,15 @@ Also, `HoneybadgerRevision` is a template parameter that no samconfig sets, and 
 `HONEYBADGER_REVISION` environment variable in the deploy workflow is not connected to
 it, so the Lambdas receive an empty revision.
 
-## 12. Credentials exposed in outputs, task definitions and local files
+## 12. Credential handling
 
-**Terraform outputs readable by anything with state access**
+Details are kept privately, in `docs/infrastructure-security-notes.md` in the private
+`tfvars` repository.
 
-- `infrastructure/data_services/outputs.tf`: `aurora.admin_password`
-- `infrastructure/solrcloud/outputs.tf`: `zookeeper.password`
-- `infrastructure/fcrepo/outputs.tf`: `fedora6_endpoint` embeds the admin username and
-  password in the URL
+## 13. CI access
 
-**Plain environment variables in ECS task definitions** (visible in the console and in
-state): `DATABASE_URL` with password, `SECRET_KEY_BASE`, Honeybadger keys, LTI key and
-secret, ActiveRecord encryption keys, and AVR's `FEDORA_URL` with embedded credentials.
-In Meadow, `RELEASE_COOKIE` is set to the same value as `SECRET_KEY_BASE`.
-
-**SSM parameters stored as plain `String`** in Arch: DOI password, reCAPTCHA secret key
-and others under `/arch/Settings/`.
-
-**Untracked files holding live credentials in plain text**
-
-- `avr/docker-compose.staging.yml`: the full staging environment, including the
-  CloudFront signing private key
-- `arch/docker-compose.staging.yml`: AWS session credentials and the database URL
-- `arch/docker-compose.dev.yml`: a database password
-- `meadow/bin/meadow-staging`: a full staging environment
-- `*.plan` files in most Terraform directories, which contain every variable value
-
-**Other**
-
-- `/avr/Settings/streaming/signing_key` is created by hand, outside Terraform.
-- `meadow/infrastructure/deploy/elasticsearch_user.tf` creates an IAM user and access
-  key that nothing outputs or stores.
-- `tfvars/dc-test-environment/harvester/config.json` contains static AWS keys.
-
-## 13. CI role is over-privileged; Arch uses static keys
-
-**Where.** `infrastructure/core/github_actions.tf` lines 61 to 73;
-`arch/.github/scripts/configure_aws.sh`.
-
-**What.** `github-actions-role` has `AdministratorAccess` and can be assumed by any
-workflow on any branch of every repository in `oidc_github_repositories`. Arch does not
-use it: its workflow selects static IAM access keys out of the full GitHub secrets
-context.
+Details are kept privately, in `docs/infrastructure-security-notes.md` in the private
+`tfvars` repository.
 
 ## 14. Documentation that contradicts the code
 
@@ -278,7 +265,6 @@ context.
 | --- | --- | --- |
 | `infrastructure/core/README.md` | Core includes Redis and Elasticsearch | They are in `data_services` |
 | `infrastructure/data_services/README.md` | Lists `postgres.address`, `.port`, `.client_security_group`, `.admin_user`, `.admin_password` | Removed |
-| `infrastructure/fcrepo/README.md` | Fedora 4.7.5 only; output `endpoint` | Also Fedora 6; outputs are `fedora4_endpoint`, `fedora6_endpoint`, `fedora6_ocfl_bucket` |
 | `infrastructure/iiif-server/README.md` | Lists `ServerlessIiifVersion` as selecting the version | No longer used; omits `C2PASecret`, `ApiTokenKey` |
 | `tfvars/README.md` | SSM JSON import and export | No JSON files remain; SAM configs not mentioned |
 | `repodev_planning_and_docs/nul-claude-context.md` | `app-environment <app-id>` pulls `dev-environment/config/<app>` | Reads `dev-environment/config/meadow`; supports only `arch` and `avr` |
