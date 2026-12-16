@@ -9,16 +9,14 @@ It was written for Northwestern University Libraries' IIIF service, and the sign
 - Node.js 22 or later
 - serverless-iiif 8.1.0 or later, which introduced post-processing hooks
 - `@contentauth/c2pa-node` `~0.9.8`
-- `sharp` 0.35, which serverless-iiif 8.1.0 already uses
+- `sharp` `~0.35.0`, which serverless-iiif 8.1.0 already uses. The bundled code needs this version's native binaries; with an older one, images come back unsigned.
 - An EC P-256 signing certificate and private key, stored in AWS Secrets Manager
 
 ## Installation
 
 ```sh
-npm install --legacy-peer-deps @nulib/iiif-c2pa-signer @contentauth/c2pa-node@~0.9.8 sharp@~0.35.6
+npm install @nulib/iiif-c2pa-signer @contentauth/c2pa-node@~0.9.8 sharp@~0.35.0
 ```
-
-`--legacy-peer-deps` is needed because the package declares a `sharp` peer range of `~0.32.0`, but its bundled code needs the native binaries from 0.35. With 0.32 installed, images come back unsigned.
 
 For Lambda, put the packages in a layer under `nodejs/node_modules`. [`iiif-server/c2pa-layer`](../iiif-server/c2pa-layer) is the layer NUL uses.
 
