@@ -32,16 +32,22 @@ export type PostProcessorOutput = {
 
 export type PostProcessorConfig = Record<string, unknown>;
 
-// What a post-processor module exports.
 export interface PostProcessorModule {
   init?: (config: PostProcessorConfig) => void | Promise<void>;
-  // Return undefined to leave the image unchanged.
   postProcess: (
     input: PostProcessorInput
   ) => PostProcessorOutput | void | Promise<PostProcessorOutput | void>;
 }
 
 export type OnErrorPolicy = "fail" | "passthrough";
+
+export type Hook = {
+  name: string; // path relative to the hooks directory, e.g. "10-sign.json"
+  file: string;
+  module: string;
+  config: PostProcessorConfig;
+  onError: OnErrorPolicy;
+};
 
 export type PostProcessedImage = {
   body: Buffer;

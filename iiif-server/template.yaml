@@ -52,12 +52,13 @@ Resources:
         IiifLambdaMemory: !Ref IiifLambdaMemory
         IiifLambdaTimeout: !Ref IiifLambdaTimeout
         PixelDensity: 600
-        PostProcessorLayer: !Ref C2PASigningLayer
-        PostProcessorModule: "@nulib/iiif-c2pa-signer"
-        PostProcessorConfig: !Sub '{"secret": "${C2PASecret}", "c2paNodePath": "/opt/index.node"}'
-        PostProcessorPolicy: !Ref C2PASecretAccess
         Preflight: "true"
         SourceBucket: !Ref SourceBucket
+        AdditionalEnvironment:
+          Fn::ToJsonString:
+            C2PA_SECRET: !Ref C2PASecret
+        AdditionalLayers: !Ref C2PASigningLayer
+        AdditionalPolicies: !Ref C2PASecretAccess
   C2PASigningLayer:
     Type: AWS::Serverless::LayerVersion
     Properties:
@@ -69,6 +70,8 @@ Resources:
       LicenseInfo: "MIT"
     Metadata:
       BuildMethod: makefile
+      BuildProperties:
+        C2PASecret: !Ref C2PASecret
   C2PASecretAccess:
     Type: AWS::IAM::ManagedPolicy
     Properties:

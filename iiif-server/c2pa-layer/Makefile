@@ -1,5 +1,19 @@
+define CONFIG_JSON
+{
+	"module": "@nulib/iiif-c2pa-signer",
+	"config": {
+		"secret": "$${env:C2PA_SECRET}",
+		"c2paNodePath": "/opt/index.node"
+	}
+}
+endef
+export CONFIG_JSON
 
-build-C2PASigningLayer:
+config:
+	mkdir -p $(ARTIFACTS_DIR)/serverless-iiif/hooks
+	printf '%s\n' "$$CONFIG_JSON" > $(ARTIFACTS_DIR)/serverless-iiif/hooks/01-c2pa.json
+
+build-C2PASigningLayer: config
 	bun install --no-cache --frozen-lockfile
 	mkdir -p $(ARTIFACTS_DIR)/nodejs/node_modules/@nulib
 	C2PA_VERSION=$(bun list | grep @contentauth/c2pa-node | cut -d '@' -f 3) ; \

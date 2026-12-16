@@ -1,6 +1,6 @@
 {
   "name": "@nulib/iiif-c2pa-signer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "IIIF image server post-processor that adds C2PA content credentials to generated images",
   "author": "Michael B. Klein",
   "license": "MIT",
